@@ -68,7 +68,8 @@ export const runas: Command = {
         });
       }
       if (version.buildTime) embed.addFields({ name: f.build, value: safeText(version.buildTime, 64) });
-    } else {
+    } else if (hasVersionCommand) {
+      // En 1.21.1 no hay `version` por diseño: ahí la ausencia no es un fallo y no se avisa.
       embed.setDescription(texts.runesNoRcon);
     }
 
