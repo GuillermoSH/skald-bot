@@ -73,4 +73,13 @@ describe("guía de canales", () => {
     expect(all).toContain("<#2> · voz");
     expect(all).toContain("🐦‍⬛┃cuervos · Skald avisa");
   });
+
+  it("dice «con mods» y el cargador si se detecta uno, y «sin mods» si no", () => {
+    const withMods = text(buildRulesEmbeds({ version: "1.21.1", loader: "NeoForge 21.1.268", address: null, jarlId: null }));
+    expect(withMods).toContain("con mods (NeoForge 21.1.268)");
+    expect(withMods).not.toContain("sin mods");
+    const vanilla = text(buildRulesEmbeds({ version: "26.2", loader: null, address: null, jarlId: null }));
+    expect(vanilla).toContain("sin mods");
+    expect(text(buildRulesEmbeds({ version: "26.2", address: null, jarlId: null }))).toContain("sin mods");
+  });
 });

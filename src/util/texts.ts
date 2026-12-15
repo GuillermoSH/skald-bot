@@ -816,8 +816,9 @@ export const texts = {
       },
     ],
     joinHeading: "## ⚔️ Cómo entrar en Valhalla",
-    joinIntro: (version: string | null) =>
-      `Minecraft **Java${version ? ` ${version}` : ""}**, sin mods. El reino está protegido tras el Bifröst, así que hace falta un túnel de acceso:`,
+    // `loader` = cargador de mods detectado ("NeoForge 21.1.268"), o null si el servidor es vanilla.
+    joinIntro: (version: string | null, loader: string | null = null) =>
+      `Minecraft **Java${version ? ` ${version}` : ""}**, ${loader ? `con mods (${loader})` : "sin mods"}. El reino está protegido tras el Bifröst, así que hace falta un túnel de acceso:`,
     // `to` = "a @Fulano" o "al Jarl"
     joinSteps: (to: string, button: boolean) => [
       ...(button ? ["Pulsa **📜 Acepto las runas** aquí abajo y escribe tu nombre de Minecraft."] : []),

@@ -43,6 +43,7 @@ import { describePerformance } from "./commands/reino.js";
 import { LagMonitor } from "./core/lag.js";
 import { Linking, LINK_PREFIX } from "./linking.js";
 import { MojangClient } from "./core/mojang.js";
+import { detectAdapter, scanServerFiles } from "./adapters/index.js";
 import { publishRules } from "./rules.js";
 import { fetchSendableChannel } from "./util/channels.js";
 import { baseEmbed, COLORS } from "./util/embeds.js";
@@ -284,8 +285,13 @@ function main(): void {
       if (needsMembers) await new Herald(config, (id) => ctx.linking?.roleOnJoin(id) ?? config.AUTO_ROLE_ID ?? null).attach(ready);
       if (config.RULES_CHANNEL_ID) {
         const status = await getServerStatus(config.MC_HOST, config.MC_PORT, config.RCON_TIMEOUT_MS);
+        // «Con mods (NeoForge …)» o «sin mods», según lo que haya en los ficheros del servidor.
+        const files = await scanServerFiles(config.DATA_DIR);
+        const input = { versionName: status.online ? status.version : "", dataFiles: files.dataFiles, neoforgeVersions: files.neoforgeVersions };
+        const adapter = detectAdapter(input);
         await publishRules(ready, config.RULES_CHANNEL_ID, {
           version: status.online ? status.version : null,
+          loader: adapter.id === "vanilla" ? null : (adapter.describe?.(input) ?? adapter.displayName),
           address: config.MC_PUBLIC_ADDRESS ?? null,
           jarlId: config.ADMIN_USER_IDS[0] ?? null,
           linkButton: Boolean(config.PLAYER_ROLE_ID),

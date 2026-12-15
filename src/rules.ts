@@ -17,6 +17,8 @@ import { texts } from "./util/texts.js";
 
 export interface RulesOptions {
   version: string | null;
+  /** Cargador de mods detectado («NeoForge 21.1.268»); null en un servidor vanilla. */
+  loader?: string | null;
   address: string | null;
   /** ID de Discord del Jarl (se menciona, sin notificar). */
   jarlId: string | null;
@@ -80,7 +82,7 @@ export function buildRulesEmbeds(options: RulesOptions): EmbedBuilder[] {
   const toJarl = options.jarlId ? `a <@${options.jarlId}>` : r.jarlFallback;
   const join = [
     r.joinHeading,
-    r.joinIntro(options.version),
+    r.joinIntro(options.version, options.loader ?? null),
     "",
     ...r.joinSteps(toJarl, options.linkButton ?? false).map((step, i) => `${i + 1}. ${step}`),
     ...(options.address ? [r.addressHeading, "```", options.address, "```"] : []),
