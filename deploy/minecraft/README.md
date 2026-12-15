@@ -22,7 +22,7 @@ Fragmento para el servicio `minecraft` (se suma al resto de su configuración):
         styledplayerlist
       # Datapacks de Vanilla Tweaks (lista en vanillatweaks.json; los descarga por versión).
       VANILLATWEAKS_FILE: /extras/vanillatweaks.json
-      # En cada arranque: gamerules (ojo: en 26.x en snake_case) y los marcadores de las
+      # En cada arranque: gamerules (ojo: en 26.x en snake_case; en 1.21.1 vuelven a camelCase, p. ej. `playersSleepingPercentage`) y los marcadores de las
       # misiones en vivo de Skald (si ya existen, el servidor solo dice que ya están).
       RCON_CMDS_STARTUP: |-
         gamerule players_sleeping_percentage 50
@@ -65,7 +65,7 @@ Fragmento para el servicio `minecraft` (se suma al resto de su configuración):
         scoreboard objectives add sk.m.dark_oak_log minecraft.mined:minecraft.dark_oak_log
         scoreboard objectives add sk.m.mangrove_log minecraft.mined:minecraft.mangrove_log
         scoreboard objectives add sk.m.cherry_log minecraft.mined:minecraft.cherry_log
-        scoreboard objectives add sk.m.pale_oak_log minecraft.mined:minecraft.pale_oak_log
+        scoreboard objectives add sk.m.pale_oak_log minecraft.mined:minecraft.pale_oak_log   # solo 26.x: en 1.21.1 no existe (borrar esta línea)
         scoreboard objectives add sk.m.crimson_stem minecraft.mined:minecraft.crimson_stem
         scoreboard objectives add sk.m.warped_stem minecraft.mined:minecraft.warped_stem
         scoreboard objectives add sk.m.iron_ore minecraft.mined:minecraft.iron_ore
@@ -105,3 +105,11 @@ Notas:
 - Los datapacks se instalan dentro del mundo (`world/datapacks/`).
 - No cambies los mensajes de entrada, salida, muerte ni logros (Styled Chat, datapacks): Skald los
   lee del log.
+
+## Minecraft 1.21.1 (NeoForge)
+
+Skald detecta la versión por los ficheros del servidor y usa el perfil `classic`: `tellraw` en JSON
+(partido en varios mensajes si no cabe), hora con `time query day` + `daytime`, clima y reloj desde
+`level.dat`, estadísticas en `<mundo>/stats` y `<mundo>/advancements`. Verificado en 1.21.1 (2026-12-15):
+las gamerules van en camelCase y `sk.m.pale_oak_log` falla con «Unknown criterion» (los otros 53
+marcadores se crean bien). Prueba local: `test/local-server/compose.classic.yaml`.

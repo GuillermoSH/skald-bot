@@ -1,0 +1,30 @@
+# Servidor DESECHABLE de Minecraft 1.21.1 (vanilla) para probar el perfil `classic` de Skald
+# (tellraw en JSON, `time query day|daytime`, marcadores). Mismo parser de comandos que NeoForge 1.21.1.
+# Nada que ver con producción: mundo nuevo, puertos solo en 127.0.0.1.
+#
+#   docker compose -f test/local-server/compose.classic.yaml up -d
+#   docker compose -f test/local-server/compose.classic.yaml down -v   # lo borra todo
+#
+# EULA=TRUE acepta la EULA de Minecraft (https://aka.ms/MinecraftEULA).
+name: skald-local-classic
+
+services:
+  minecraft:
+    image: itzg/minecraft-server:java21
+    environment:
+      EULA: "TRUE"
+      TYPE: VANILLA
+      VERSION: "1.21.1"
+      ONLINE_MODE: "FALSE"
+      MEMORY: 1G
+      ENABLE_RCON: "TRUE"
+      RCON_PASSWORD: ${LOCAL_RCON_PASSWORD:-skald-local}
+      LEVEL_TYPE: minecraft:flat
+    ports:
+      - "127.0.0.1:25565:25565"
+      - "127.0.0.1:25575:25575"
+    volumes:
+      - data:/data
+
+volumes:
+  data:

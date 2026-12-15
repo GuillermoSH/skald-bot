@@ -1,6 +1,12 @@
 /**
  * Seguimiento de logs/latest.log (solo lectura): entradas, salidas, muertes,
- * logros y arranque/parada del servidor. Formato verificado en vanilla 26.2.
+ * logros y arranque/parada del servidor. Dos formatos de línea:
+ * - vanilla / Fabric 26.2: `[HH:MM:SS] [Server thread/INFO]: mensaje` (solo hora).
+ * - NeoForge 1.21.1 (verificado en un latest.log real):
+ *   `[15Dec2026 00:00:09.437] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: mensaje`
+ *   (fecha completa y un campo con el logger). Los sucesos del juego salen de `MinecraftServer`
+ *   y el arranque de `DedicatedServer`; lo que escriba otro logger (un mod, aldeanos con nombre,
+ *   `ServerGamePacketListenerImpl`…) se ignora.
  *
  * El servidor rota el fichero con la primera línea de cada día (latest.log
  * pasa a AAAA-MM-DD-n.log.gz y se crea uno nuevo): se detecta porque cambia
@@ -52,6 +58,12 @@ export type LogEvent =
 // ------------------------------------------------------------- parser
 
 const LINE_RE = /^\[(\d{2}):(\d{2}):(\d{2})\] \[Server thread\/INFO\]: (.+)$/;
+const NEO_LINE_RE = /^\[(\d{1,2})([A-Za-z]{3})(\d{4}) (\d{2}):(\d{2}):(\d{2})(?:\.\d+)?\] \[Server thread\/INFO\] \[([^\]/]*)\/[^\]]*\]: (.+)$/;
+/** Loggers de los que salen los sucesos del juego en el formato con logger. */
+const GAME_LOGGERS = new Set(["net.minecraft.server.MinecraftServer", "net.minecraft.server.dedicated.DedicatedServer"]);
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** Líneas que empiezan por el nombre de un jugador y no son una muerte. */
+const NOT_A_DEATH_RE = /\b(?:lost connection|issued server command|logged in|UUID of player)\b/;
 const NAME = "[A-Za-z0-9_]{3,16}";
 const JOIN_RE = new RegExp(`^(${NAME})(?: \\(formerly known as ${NAME}\\))? joined the game$`);
 const LEAVE_RE = new RegExp(`^(${NAME}) left the game$`);
@@ -91,10 +103,23 @@ export class LogParser {
   }
 
   parse(line: string, now = new Date()): LogEvent | null {
-    const m = LINE_RE.exec(line.trimEnd());
-    if (!m) return null;
-    const message = m[4] ?? "";
-    const at = logTimeToDate(now, Number(m[1]), Number(m[2]), Number(m[3]));
+    const trimmed = line.trimEnd();
+    let message: string;
+    let at: Date;
+    /** Hay campo de logger (NeoForge): solo se aceptan los del servidor. */
+    let withLogger = false;
+    const old = LINE_RE.exec(trimmed);
+    if (old) {
+      message = old[4] ?? "";
+      at = logTimeToDate(now, Number(old[1]), Number(old[2]), Number(old[3]));
+    } else {
+      const neo = NEO_LINE_RE.exec(trimmed);
+      const month = neo ? MONTHS.indexOf(neo[2] ?? "") : -1;
+      if (!neo || month === -1 || !GAME_LOGGERS.has(neo[7] ?? "")) return null;
+      message = neo[8] ?? "";
+      at = new Date(Number(neo[3]), month, Number(neo[1]), Number(neo[4]), Number(neo[5]), Number(neo[6]));
+      withLogger = true;
+    }
 
     let r: RegExpExecArray | null;
     // El chat primero: lo que escribe un jugador nunca debe tomarse por otra cosa.
@@ -148,9 +173,15 @@ export class LogParser {
       };
     }
 
-    // Sin plantillas (no se pudo leer el jar): cualquier línea que empiece por
-    // el nombre de un jugador conectado y no sea otra cosa se toma como muerte.
-    if (!this.lang.hasDeathTemplates() && (r = FALLBACK_DEATH_RE.exec(message)) && this.online.has(r[1] ?? "")) {
+    // Sin plantillas (no se pudo leer el jar) o con mods (con logger, que ya filtra lo que no
+    // es del servidor): cualquier línea que empiece por el nombre de un jugador conectado y no
+    // sea otra cosa se toma como muerte, con el texto en crudo si no hay traducción.
+    if (
+      (!this.lang.hasDeathTemplates() || withLogger) &&
+      !NOT_A_DEATH_RE.test(message) &&
+      (r = FALLBACK_DEATH_RE.exec(message)) &&
+      this.online.has(r[1] ?? "")
+    ) {
       return {
         type: "death",
         at,

@@ -11,6 +11,8 @@ export interface DetectionInput {
   versionName: string;
   /** Ficheros y carpetas en la raíz de DATA_DIR (para reconocer el lanzador del cargador). */
   dataFiles?: readonly string[];
+  /** Carpetas de `libraries/net/neoforged/neoforge/` (una por versión instalada), si existen. */
+  neoforgeVersions?: readonly string[];
 }
 
 export interface ServerAdapter {

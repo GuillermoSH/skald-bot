@@ -52,15 +52,36 @@ export const fetchSpanishLang: LangLoader = async (version) => {
   return keepRelevant(langFileSchema.parse(await get(`https://resources.download.minecraft.net/${hash.slice(0, 2)}/${hash}`)));
 };
 
-/** en_us.json desde el jar del servidor (vanilla lo deja en versions/<v>/server-<v>.jar). */
+/**
+ * Jars del servidor donde buscar `en_us.json`, por orden:
+ * - vanilla / Fabric: `versions/<v>/server-<v>.jar` (verificado en 26.2);
+ * - NeoForge: `libraries/net/minecraft/server/<v>-<compilación>/server-<v>-<compilación>-extra.jar`
+ *   (verificado en 1.21.1; `server-<v>.jar` de esa carpeta es un lanzador con jars dentro y no
+ *   lo trae; `-unpacked.jar` lo trae pero es mayor, va de respaldo).
+ * Primero los de la versión pedida y luego los de otras versiones.
+ */
+async function serverJarCandidates(dataDir: string, version: string): Promise<string[]> {
+  const list = (dir: string) => readdir(dir).catch(() => [] as string[]);
+  const versionsDir = path.join(dataDir, "versions");
+  const librariesDir = path.join(dataDir, "libraries", "net", "minecraft", "server");
+  const [vanilla, neo] = await Promise.all([list(versionsDir), list(librariesDir)]);
+
+  const vanillaJar = (v: string) => path.join(versionsDir, v, `server-${v}.jar`);
+  const neoJars = (d: string) => ["extra", "unpacked"].map((kind) => path.join(librariesDir, d, `server-${d}-${kind}.jar`));
+  const isWanted = (d: string) => d === version || d.startsWith(`${version}-`);
+
+  return [
+    vanillaJar(version),
+    ...neo.filter(isWanted).flatMap(neoJars),
+    ...vanilla.filter((v) => v !== version).map(vanillaJar),
+    ...neo.filter((d) => !isWanted(d)).flatMap(neoJars),
+  ];
+}
+
+/** en_us.json desde el jar del servidor (vanilla, Fabric o NeoForge), en solo lectura. */
 export function jarEnglishLoader(dataDir: string): LangLoader {
   return async (version) => {
-    const versionsDir = path.join(dataDir, "versions");
-    const others = await readdir(versionsDir).catch(() => [] as string[]);
-    const candidates = [version, ...others.filter((v) => v !== version)].map((v) =>
-      path.join(versionsDir, v, `server-${v}.jar`),
-    );
-    for (const jar of candidates) {
+    for (const jar of await serverJarCandidates(dataDir, version)) {
       try {
         const data = await readZipEntry(jar, "assets/minecraft/lang/en_us.json");
         if (data) return keepRelevant(langFileSchema.parse(JSON.parse(data.toString("utf8"))));
@@ -68,7 +89,7 @@ export function jarEnglishLoader(dataDir: string): LangLoader {
         if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
       }
     }
-    throw new Error(`no encuentro en_us.json en el jar del servidor (${versionsDir})`);
+    throw new Error(`no encuentro en_us.json en el jar del servidor (${path.join(dataDir, "versions")} ni ${path.join(dataDir, "libraries")})`);
   };
 }
 

@@ -14,10 +14,12 @@ export const runas: Command = {
     .setName("runas")
     .setDescription("Versión, mods y datos técnicos del servidor"),
 
-  async execute(interaction, { config, rcon }) {
+  async execute(interaction, { config, rcon, profile }) {
+    // `version` solo existe desde 26.x: en 1.21.1 la versión sale del ping y no se manda el comando.
+    const hasVersionCommand = (await profile.get()).id === "modern";
     const [status, version] = await Promise.all([
       getServerStatus(config.MC_HOST, config.MC_PORT, config.RCON_TIMEOUT_MS),
-      rcon.queryVersion().catch((error: unknown) => {
+      (hasVersionCommand ? rcon.queryVersion() : Promise.resolve(null)).catch((error: unknown) => {
         // Un servidor no vanilla responde otra cosa a `version`: no es un error grave.
         if (!(error instanceof RconUnavailableError || error instanceof RconParseError)) throw error;
         log.warn(`/runas sin datos de RCON: ${error.message}`);
@@ -35,7 +37,11 @@ export const runas: Command = {
     const f = texts.runesFields;
     const versionName = version?.name ?? (status.online ? status.version : "?");
     const files = await scanServerFiles(config.DATA_DIR);
-    const input = { versionName: status.online ? status.version : versionName, dataFiles: files.dataFiles };
+    const input = {
+      versionName: status.online ? status.version : versionName,
+      dataFiles: files.dataFiles,
+      neoforgeVersions: files.neoforgeVersions,
+    };
     const adapter = detectAdapter(input);
     const embed = baseEmbed()
       .setTitle(texts.runesTitle)
