@@ -6,10 +6,14 @@
  * - Clima: `data/minecraft/weather.dat` (se guarda en cada autoguardado).
  * Verificado en 26.2: weather.dat → data.{raining, thundering, rain_time, thunder_time,
  * clear_weather_time}; world_clocks.dat → data["minecraft:overworld"].total_ticks.
+ * Verificado en NeoForge 1.21.1 (perfil `classic`): no existen esos dos ficheros; todo está en
+ * `level.dat` → Data.{raining, thundering, rainTime, thunderTime, clearWeatherTime, DayTime}.
+ * `DayTime` es el reloj del día (sube al dormir); `Time` es el de juego y no sirve para la luna.
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { readNbt, type NbtValue } from "./nbt.js";
+import { MODERN_PROFILE, type GameProfile } from "./profile.js";
 import { resolveWorldDir } from "./world.js";
 
 export const TICKS_PER_DAY = 24_000;
@@ -48,8 +52,8 @@ export interface WeatherInfo {
 
 const num = (v: NbtValue | undefined) => (typeof v === "number" ? v : 0);
 
-function dataOf(root: { [key: string]: NbtValue }): { [key: string]: NbtValue } {
-  const data = root.data;
+function dataOf(root: { [key: string]: NbtValue }, field = "data"): { [key: string]: NbtValue } {
+  const data = root[field];
   return data && typeof data === "object" && !Array.isArray(data) ? data : {};
 }
 
@@ -62,6 +66,24 @@ export function parseWeather(raw: Buffer): WeatherInfo {
     thunderTicks: num(d.thunder_time),
     clearTicks: num(d.clear_weather_time),
   };
+}
+
+/** Clima de `level.dat` (1.21.1). */
+export function parseLevelWeather(raw: Buffer): WeatherInfo {
+  const d = dataOf(readNbt(raw), "Data");
+  return {
+    raining: num(d.raining) === 1,
+    thundering: num(d.thundering) === 1,
+    rainTicks: num(d.rainTime),
+    thunderTicks: num(d.thunderTime),
+    clearTicks: num(d.clearWeatherTime),
+  };
+}
+
+/** Ticks totales del día de `level.dat` (1.21.1); null si falta. */
+export function parseLevelDayTime(raw: Buffer): number | null {
+  const v = dataOf(readNbt(raw), "Data").DayTime;
+  return typeof v === "number" ? v : null;
 }
 
 export function parseWorldClock(raw: Buffer): number | null {
@@ -78,14 +100,30 @@ async function readWorldFile(dataDir: string, name: string): Promise<Buffer | nu
   }
 }
 
+async function readLevelDat(dataDir: string): Promise<Buffer | null> {
+  try {
+    return await readFile(path.join(await resolveWorldDir(dataDir), "level.dat"));
+  } catch {
+    return null;
+  }
+}
+
 /** Clima según el último guardado; null si no hay fichero. */
-export async function readWeather(dataDir: string): Promise<WeatherInfo | null> {
+export async function readWeather(dataDir: string, profile: GameProfile = MODERN_PROFILE): Promise<WeatherInfo | null> {
+  if (profile.clock === "level-dat") {
+    const raw = await readLevelDat(dataDir);
+    return raw ? parseLevelWeather(raw) : null;
+  }
   const raw = await readWorldFile(dataDir, "weather.dat");
   return raw ? parseWeather(raw) : null;
 }
 
 /** Reloj según el último guardado (respaldo si RCON no responde). */
-export async function readWorldClock(dataDir: string): Promise<number | null> {
+export async function readWorldClock(dataDir: string, profile: GameProfile = MODERN_PROFILE): Promise<number | null> {
+  if (profile.clock === "level-dat") {
+    const raw = await readLevelDat(dataDir);
+    return raw ? parseLevelDayTime(raw) : null;
+  }
   const raw = await readWorldFile(dataDir, "world_clocks.dat");
   return raw ? parseWorldClock(raw) : null;
 }

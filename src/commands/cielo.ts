@@ -21,14 +21,15 @@ export function describeWeather(w: WeatherInfo): string {
 export const cielo: Command = {
   data: new SlashCommandBuilder().setName("cielo").setDescription("El cielo del reino: hora, día, fase de la luna y clima"),
 
-  async execute(interaction, { config, rcon }) {
+  async execute(interaction, { config, rcon, profile }) {
+    const gameProfile = await profile.get();
     const [status, liveTicks, weather] = await Promise.all([
       getServerStatus(config.MC_HOST, config.MC_PORT, config.RCON_TIMEOUT_MS),
       rcon.queryTime().catch(() => null),
-      readWeather(config.DATA_DIR).catch(() => null),
+      readWeather(config.DATA_DIR, gameProfile).catch(() => null),
     ]);
     // Sin RCON, el reloj del último guardado (puede ir hasta ~5 min por detrás).
-    const ticks = liveTicks ?? (await readWorldClock(config.DATA_DIR).catch(() => null));
+    const ticks = liveTicks ?? (await readWorldClock(config.DATA_DIR, gameProfile).catch(() => null));
     if (ticks === null) {
       await interaction.editReply({ embeds: [baseEmbed(COLORS.error).setDescription(t.unavailable)] });
       return;

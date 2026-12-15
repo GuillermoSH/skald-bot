@@ -8,6 +8,7 @@ import type { Chronicle } from "../core/chronicle.js";
 import type { DeathArchive } from "../core/deaths.js";
 import type { Translator } from "../core/lang.js";
 import type { NameResolver } from "../core/names.js";
+import type { ProfileProvider } from "../core/profile.js";
 import type { RconClient } from "../core/rcon.js";
 import type { WorldStats } from "../core/stats.js";
 import type { Linking } from "../linking.js";
@@ -17,6 +18,8 @@ import type { Realm } from "../realm.js";
 export interface CommandContext {
   config: Config;
   rcon: RconClient;
+  /** Perfil del juego según la versión del servidor (formato de tellraw, hora, clima). */
+  profile: ProfileProvider;
   world: WorldStats;
   names: NameResolver;
   lang: Translator;

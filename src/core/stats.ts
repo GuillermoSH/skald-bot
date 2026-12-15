@@ -1,8 +1,9 @@
 /**
  * Lectura (solo lectura) de estadísticas y logros por jugador desde el mundo:
- *   <mundo>/players/stats/<uuid>.json
- *   <mundo>/players/advancements/<uuid>.json
- * Formato verificado en vanilla 26.2. El servidor los reescribe en cada
+ *   <mundo>/players/stats/<uuid>.json          <mundo>/players/advancements/<uuid>.json   (26.x, verificado en 26.2)
+ *   <mundo>/stats/<uuid>.json                  <mundo>/advancements/<uuid>.json           (1.21.1, verificado en NeoForge)
+ * Se prueban las dos disposiciones (gana la que tenga ficheros; con empate, la de 26.x).
+ * El formato de los JSON es el mismo. El servidor los reescribe en cada
  * autoguardado (~5 min) y al desconectarse el jugador.
  */
 import { readdir, readFile, stat as fileStat } from "node:fs/promises";
@@ -30,6 +31,32 @@ export interface PlayerRecord {
   advancements: readonly Advancement[];
   /** Última vez que el servidor guardó sus estadísticas (≈ última vez que jugó). */
   savedAt?: Date;
+}
+
+const LAYOUTS = [
+  { stats: ["players", "stats"], advancements: ["players", "advancements"] },
+  { stats: ["stats"], advancements: ["advancements"] },
+] as const;
+
+export interface PlayerDirs {
+  statsDir: string;
+  advancementsDir: string;
+  /** Nombres de fichero de la carpeta de estadísticas. */
+  files: string[];
+}
+
+/** Dónde están las estadísticas y los logros de un mundo (null si no hay ninguna carpeta legible). */
+export async function findPlayerDirs(worldDir: string): Promise<PlayerDirs | null> {
+  let firstReadable: PlayerDirs | null = null;
+  for (const layout of LAYOUTS) {
+    const statsDir = path.join(worldDir, ...layout.stats);
+    const files = await readdir(statsDir).catch(() => null);
+    if (!files) continue;
+    const dirs = { statsDir, advancementsDir: path.join(worldDir, ...layout.advancements), files };
+    if (files.some((f) => UUID_FILE_RE.test(f))) return dirs;
+    firstReadable ??= dirs;
+  }
+  return firstReadable;
 }
 
 /** No se pueden leer los ficheros del mundo (montaje ausente, ruta mal...). */
@@ -129,29 +156,26 @@ export class WorldStats {
   }
 
   private async load(): Promise<PlayerRecord[]> {
-    const playersDir = path.join(await resolveWorldDir(this.dataDir, this.levelName), "players");
-    const statsDir = path.join(playersDir, "stats");
-    let files: string[];
-    try {
-      files = await readdir(statsDir);
-    } catch (error) {
-      throw new WorldDataUnavailableError(`No se puede leer ${statsDir}`, { cause: error });
+    const worldDir = await resolveWorldDir(this.dataDir, this.levelName);
+    const dirs = await findPlayerDirs(worldDir);
+    if (!dirs) {
+      throw new WorldDataUnavailableError(`No se pueden leer las estadísticas de ${worldDir} (ni players/stats ni stats)`);
     }
 
-    const uuids = files.map((f) => UUID_FILE_RE.exec(f)?.[1]).filter((u): u is string => u !== undefined);
-    const records = await Promise.all(uuids.map((uuid) => this.loadPlayer(uuid, playersDir)));
+    const uuids = dirs.files.map((f) => UUID_FILE_RE.exec(f)?.[1]).filter((u): u is string => u !== undefined);
+    const records = await Promise.all(uuids.map((uuid) => this.loadPlayer(uuid, dirs)));
     const players = records.filter((r): r is PlayerRecord => r !== null);
     this.cache = { at: Date.now(), players };
     return players;
   }
 
-  private async loadPlayer(uuid: string, playersDir: string): Promise<PlayerRecord | null> {
+  private async loadPlayer(uuid: string, dirs: PlayerDirs): Promise<PlayerRecord | null> {
     try {
-      const statsFile = path.join(playersDir, "stats", `${uuid}.json`);
+      const statsFile = path.join(dirs.statsDir, `${uuid}.json`);
       const [stats, info] = await Promise.all([readJson(statsFile).then(parseStatsFile), fileStat(statsFile)]);
       let advancements: Advancement[] = [];
       try {
-        advancements = parseAdvancementsFile(await readJson(path.join(playersDir, "advancements", `${uuid}.json`)));
+        advancements = parseAdvancementsFile(await readJson(path.join(dirs.advancementsDir, `${uuid}.json`)));
       } catch (error) {
         if (!isNotFound(error)) throw error;
       }

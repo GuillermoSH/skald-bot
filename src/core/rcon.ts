@@ -1,5 +1,6 @@
 import { Rcon } from "rcon-client";
-import { parseList, parseTickQuery, parseTimeQuery, parseVersion, type PlayerList, type TickInfo, type VersionInfo } from "./parsers.js";
+import { parseList, parseTickQuery, parseTimeQuery, parseTimeValue, parseVersion, type PlayerList, type TickInfo, type VersionInfo } from "./parsers.js";
+import { fixedProfile, MODERN_PROFILE, type GameProfile, type ProfileProvider } from "./profile.js";
 
 /**
  * LISTA CERRADA de comandos RCON que el bot puede enviar.
@@ -14,9 +15,10 @@ import { parseList, parseTickQuery, parseTimeQuery, parseVersion, type PlayerLis
  * el destino es `@a` o un nombre válido, y el texto va siempre dentro de un
  * componente JSON generado con JSON.stringify (el servidor rechaza cualquier
  * cosa que vaya detrás, así que no se puede colar otro comando). Se escribe en SNBT compacto
- * (`toSnbt`): campos sin comillas y textos con las comillas y escapes de JSON.
+ * (`toSnbt`): campos sin comillas y textos con las comillas y escapes de JSON. Con el perfil
+ * `classic` (1.21.1) se escribe JSON clásico con `hoverEvent`/`clickEvent` y sin cabezas.
  */
-const ALLOWED_COMMANDS = ["list", "tick query", "version", "time query time"] as const;
+const ALLOWED_COMMANDS = ["list", "tick query", "version", "time query time", "time query day", "time query daytime"] as const;
 type AllowedCommand = (typeof ALLOWED_COMMANDS)[number];
 
 // ---- tellraw (plantilla cerrada)
@@ -76,8 +78,9 @@ function headComponent(name: string): Record<string, unknown> {
 }
 
 /** Construye el comando `tellraw` (lanza si el destino no es válido). */
-export function buildTellraw(target: string, parts: readonly TextPart[], base?: TextColor): string {
+export function buildTellraw(target: string, parts: readonly TextPart[], base?: TextColor, profile: GameProfile = MODERN_PROFILE): string {
   if (target !== "@a" && !PLAYER_RE.test(target)) throw new Error("Destino de tellraw no válido");
+  const classic = profile.text === "json";
   let budget = 600; // caracteres de texto como mucho
   // Un salto de línea seguido de texto va en el mismo componente (ocupa menos).
   const state = { pendingBreak: false };
@@ -89,27 +92,91 @@ export function buildTellraw(target: string, parts: readonly TextPart[], base?: 
     }
     const lead = state.pendingBreak ? "\n" : "";
     state.pendingBreak = false;
-    if ("head" in p && lead) return [{ text: lead }, headComponent(p.head)];
-    if ("head" in p) return [headComponent(p.head)];
+    if ("head" in p) {
+      const head = headComponent(p.head); // valida el nombre aunque no se use
+      // Sin cabezas (1.21.1): se queda solo el salto de línea pendiente, si lo hay.
+      if (!profile.heads) return lead ? [{ text: lead }] : [];
+      return lead ? [{ text: lead }, head] : [head];
+    }
     const text = cleanText(p.text).slice(0, Math.max(0, budget));
     budget -= text.length;
+    // En el texto emergente sí se permiten saltos de línea (lo escribe Skald, no un jugador).
+    const hover = p.hover ? cleanText(p.hover, true).slice(0, 200) : null;
+    const link = p.url && /^https:\/\/[^\s"]+$/.test(p.url) ? { action: "open_url", target: p.url } : null;
+    const suggest = !p.url && p.suggest && /^![a-z]{1,20} ?$/.test(p.suggest) ? { action: "suggest_command", target: p.suggest } : null;
+    const click = link ?? suggest;
     return [{
       text: lead + text,
       // El color del mensaje lo heredan los trozos que no dicen otro (ocupa menos).
       ...(p.color && p.color !== base ? { color: p.color } : {}),
       ...(p.bold ? { bold: true } : {}),
       ...(p.italic ? { italic: true } : {}),
-      // En el texto emergente sí se permiten saltos de línea (lo escribe Skald, no un jugador).
-      ...(p.hover ? { hover_event: { action: "show_text", value: cleanText(p.hover, true).slice(0, 200) } } : {}),
-      ...(p.url && /^https:\/\/[^\s"]+$/.test(p.url) ? { click_event: { action: "open_url", url: p.url } } : {}),
-      ...(!p.url && p.suggest && /^![a-z]{1,20} ?$/.test(p.suggest) ? { click_event: { action: "suggest_command", command: p.suggest } } : {}),
+      ...(hover !== null
+        ? classic
+          ? { hoverEvent: { action: "show_text", contents: hover } }
+          : { hover_event: { action: "show_text", value: hover } }
+        : {}),
+      ...(click
+        ? classic
+          ? { clickEvent: { action: click.action, value: click.target } }
+          : { click_event: { action: click.action, ...(click.action === "open_url" ? { url: click.target } : { command: click.target }) } }
+        : {}),
     }];
   });
   if (state.pendingBreak) components.push({ text: "\n" });
   const root = base ? { text: "", color: base } : "";
-  const command = `tellraw ${target} ${toSnbt([root, ...components])}`;
-  if (Buffer.byteLength(command, "utf8") > MAX_COMMAND_BYTES) throw new Error("Mensaje de tellraw demasiado largo");
+  const payload = [root, ...components];
+  // En JSON clásico los textos y los campos (nuestros) se escriben con JSON.stringify.
+  const command = `tellraw ${target} ${classic ? JSON.stringify(payload) : toSnbt(payload)}`;
+  if (Buffer.byteLength(command, "utf8") > MAX_COMMAND_BYTES) throw new TellrawTooLongError();
   return command;
+}
+
+export class TellrawTooLongError extends Error {
+  override name = "TellrawTooLongError";
+  constructor() {
+    super("Mensaje de tellraw demasiado largo");
+  }
+}
+
+/**
+ * Como `buildTellraw`, pero en JSON clásico (1.21.1, más largo que el SNBT) un mensaje que no
+ * cabe en un paquete RCON se parte por líneas en varios `tellraw` seguidos. Con SNBT (26.x) sigue
+ * siendo un solo mensaje, o error: el comportamiento de siempre.
+ */
+export function buildTellrawChunks(target: string, parts: readonly TextPart[], base?: TextColor, profile: GameProfile = MODERN_PROFILE): string[] {
+  try {
+    return [buildTellraw(target, parts, base, profile)];
+  } catch (error) {
+    if (!(error instanceof TellrawTooLongError) || profile.text !== "json") throw error;
+  }
+  // Líneas completas: lo que hay entre saltos de línea que pone Skald.
+  const lines: TextPart[][] = [[]];
+  for (const part of parts) {
+    if ("br" in part) lines.push([]);
+    else lines[lines.length - 1]?.push(part);
+  }
+  const chunks: string[] = [];
+  let current: TextPart[][] = [];
+  const build = (group: TextPart[][]) =>
+    buildTellraw(target, group.flatMap((line, i) => (i === 0 ? line : [{ br: true } as const, ...line])), base, profile);
+  for (const line of lines) {
+    if (current.length > 0) {
+      try {
+        build([...current, line]);
+        current.push(line);
+        continue;
+      } catch (error) {
+        if (!(error instanceof TellrawTooLongError)) throw error;
+        chunks.push(build(current));
+        current = [];
+      }
+    }
+    build([line]); // una sola línea que no cabe: error de verdad
+    current.push(line);
+  }
+  if (current.length > 0) chunks.push(build(current));
+  return chunks;
 }
 
 // ---- playsound (plantilla cerrada: sonidos de una lista fija, a un jugador)
@@ -166,6 +233,8 @@ export interface RconSettings {
   port: number;
   password: string;
   timeoutMs: number;
+  /** Perfil del juego (formato de `tellraw`, hora...). Sin él, `modern` (26.x). */
+  profile?: ProfileProvider;
 }
 
 /** El servidor no responde por RCON (apagado, reiniciando, contraseña mala...). */
@@ -174,7 +243,11 @@ export class RconUnavailableError extends Error {
 }
 
 export class RconClient {
-  constructor(private readonly settings: RconSettings) {}
+  private readonly profile: ProfileProvider;
+
+  constructor(private readonly settings: RconSettings) {
+    this.profile = settings.profile ?? fixedProfile();
+  }
 
   async listPlayers(): Promise<PlayerList> {
     const [list] = await this.send(["list"]);
@@ -191,8 +264,15 @@ export class RconClient {
     return parseVersion(version);
   }
 
-  /** Reloj del overworld (ticks totales; tick 0 = 6:00 del día 1). */
+  /**
+   * Reloj del overworld (ticks totales; tick 0 = 6:00 del día 1). En 26.x es `time query time`;
+   * en 1.21.1 no existe: se compone con el día (`day`) y la posición en el día (`daytime`).
+   */
   async queryTime(): Promise<number> {
+    if ((await this.profile.get()).clock === "level-dat") {
+      const [day, daytime] = await this.send(["time query day", "time query daytime"]);
+      return parseTimeValue(day) * 24_000 + parseTimeValue(daytime);
+    }
     const [time] = await this.send(["time query time"]);
     return parseTimeQuery(time);
   }
@@ -217,7 +297,7 @@ export class RconClient {
 
   /** Mensaje en el chat del juego (a todos o a un jugador), con la plantilla cerrada. */
   async tellraw(target: "@a" | (string & {}), parts: readonly TextPart[], base?: TextColor): Promise<void> {
-    await this.exec([buildTellraw(target, parts, base)]);
+    await this.exec(buildTellrawChunks(target, parts, base, await this.profile.get()));
   }
 
   /**

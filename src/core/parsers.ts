@@ -103,6 +103,13 @@ export function parseTimeQuery(response: string): number {
   return Number(m[1]);
 }
 
+/** "The time is 1234" (1.21.1: `time query day|daytime|gametime`) → 1234. */
+export function parseTimeValue(response: string): number {
+  const m = /^The time is (\d+)/.exec(response.trim());
+  if (!m) throw new RconParseError("time query", response);
+  return Number(m[1]);
+}
+
 export interface VersionInfo {
   /** Nombre de la versión, p. ej. "26.2". */
   name: string;

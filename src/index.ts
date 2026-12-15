@@ -25,6 +25,7 @@ import { ConfigError, loadConfig } from "./config.js";
 import { BackupsUnavailableError } from "./core/backups.js";
 import { Chronicle } from "./core/chronicle.js";
 import { DeathArchive } from "./core/deaths.js";
+import { ProfileSource } from "./core/profile.js";
 import { jarEnglishLoader, fetchSpanishLang, Translator } from "./core/lang.js";
 import { LogWatcher } from "./core/logwatch.js";
 import { NameResolver } from "./core/names.js";
@@ -80,6 +81,11 @@ function main(): void {
     fetchSpanishLang,
     jarEnglishLoader(config.DATA_DIR),
   );
+  // Perfil del juego (26.x o 1.21.1): por ficheros del servidor y, si no, por la versión del ping.
+  const profile = new ProfileSource(config.DATA_DIR, async () => {
+    const status = await getServerStatus(config.MC_HOST, config.MC_PORT, config.RCON_TIMEOUT_MS);
+    return status.online ? status.version : null;
+  });
   const world = new WorldStats(config.DATA_DIR);
   const realm = new Realm(
     {
@@ -98,7 +104,9 @@ function main(): void {
       port: config.RCON_PORT,
       password: config.RCON_PASSWORD,
       timeoutMs: config.RCON_TIMEOUT_MS,
+      profile,
     }),
+    profile,
     world,
     names: new NameResolver(config.DATA_DIR),
     lang,

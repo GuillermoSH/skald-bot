@@ -251,10 +251,11 @@ export class GameChat {
 
   /** !cielo: hora, día, luna y clima en un solo mensaje (para todos, como !ayuda). */
   private async skyMessage(): Promise<TextPart[]> {
-    const { config, rcon } = this.ctx;
+    const { config, rcon, profile } = this.ctx;
+    const gameProfile = await profile.get();
     const [ticks, weather] = await Promise.all([
-      rcon.queryTime().catch(() => readWorldClock(config.DATA_DIR).catch(() => null)),
-      readWeather(config.DATA_DIR).catch(() => null),
+      rcon.queryTime().catch(() => readWorldClock(config.DATA_DIR, gameProfile).catch(() => null)),
+      readWeather(config.DATA_DIR, gameProfile).catch(() => null),
     ]);
     const parts: TextPart[] = [{ text: g.prefix, color: "gold", bold: true }];
     if (ticks === null) return [...parts, { text: g.skyUnknown, color: "gray" }];

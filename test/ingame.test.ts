@@ -2,6 +2,7 @@ import type { Client } from "discord.js";
 import { describe, expect, it, vi } from "vitest";
 import type { CommandContext } from "../src/commands/types.js";
 import { LogParser } from "../src/core/logwatch.js";
+import { fixedProfile } from "../src/core/profile.js";
 import { buildPlaysound, buildTellraw, type TextPart } from "../src/core/rcon.js";
 import { GameChat, HELP_BASE, helpMessage, parseGameCommand, splitWhen } from "../src/ingame.js";
 import { fixtureTranslator } from "./helpers.js";
@@ -70,6 +71,7 @@ describe("comandos con «!»", () => {
       config: { TIMEZONE: "UTC", DISCORD_GUILD_ID: "g", COMMAND_CHANNEL_IDS: [] },
       names: { uuidOf: () => Promise.resolve(link ? "u" : null) },
       realm: { links: { byUuid: () => link }, economy: { balance: () => 42 }, reminders: null },
+      profile: fixedProfile(),
       rcon: {
         tellraw: vi.fn((target: string, parts: TextPart[]) => {
           said.push({ target, text: parts.map((p) => ("text" in p ? p.text : "br" in p ? "\n" : `[${p.head}]`)).join("") });
@@ -107,6 +109,7 @@ describe("saludo al entrar", () => {
       config: { TIMEZONE: "UTC", DISCORD_GUILD_ID: "g", COMMAND_CHANNEL_IDS: [] },
       names: { uuidOf: () => Promise.resolve(link ? "u" : "otro") },
       realm: { links: { byUuid: () => link }, economy: { balance: () => 1234 }, reminders: null },
+      profile: fixedProfile(),
       rcon: {
         playSound: (target: string) => {
           said.push({ target, text: "♪" });
@@ -182,6 +185,7 @@ describe("!cielo", () => {
       config: { TIMEZONE: "UTC", DISCORD_GUILD_ID: "g", COMMAND_CHANNEL_IDS: [], DATA_DIR: "test/fixtures/data" },
       names: { uuidOf: () => Promise.resolve(null) },
       realm: { links: { byUuid: () => null } },
+      profile: fixedProfile(),
       rcon: {
         queryTime: () => Promise.resolve(24_000 * 16 + 15_500),
         tellraw: (target: string, parts: TextPart[]) => {
