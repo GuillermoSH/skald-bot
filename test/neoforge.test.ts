@@ -299,6 +299,16 @@ describe("LogParser con el formato de NeoForge", () => {
     ).toMatchObject({ type: "server_start" });
   });
 
+  it("la parada del servidor (línea real de NeoForge) y la de un mod que se le parece", async () => {
+    const parser = new LogParser(await fixtureTranslator());
+    parser.parse(L(MC, "Ragnar joined the game"), NOW);
+    expect(parser.parse(L(MC, "Stopping server", "01:14:50.595"), NOW)).toMatchObject({ type: "server_stop" });
+    expect(parser.online.size).toBe(0);
+    const mod = "🗣 [Easy NPC: Core] Unregister Server is stopping, saving all dirty NPCs...";
+    expect(parser.parse(L("Easy NPC: Core", mod), NOW)).toBeNull();
+    expect(parser.parse(L(MC, "Saving players"), NOW)).toBeNull();
+  });
+
   it("la fecha sale de la propia línea (no depende de «ahora»)", async () => {
     const parser = new LogParser(await fixtureTranslator());
     const e = parser.parse(L(MC, "Ragnar left the game", "21:53:12.626"), new Date("2030-01-01T00:00:00"));
