@@ -159,6 +159,11 @@ export class WorldStats {
     const worldDir = await resolveWorldDir(this.dataDir, this.levelName);
     const dirs = await findPlayerDirs(worldDir);
     if (!dirs) {
+      // Mundo recién creado: el servidor no crea stats/ hasta que entra el primer jugador.
+      if (await hasLevelDat(worldDir)) {
+        this.cache = { at: Date.now(), players: [] };
+        return [];
+      }
       throw new WorldDataUnavailableError(`No se pueden leer las estadísticas de ${worldDir} (ni players/stats ni stats)`);
     }
 
@@ -191,6 +196,13 @@ export class WorldStats {
 
 async function readJson(file: string): Promise<unknown> {
   return JSON.parse(await readFile(file, "utf8")) as unknown;
+}
+
+async function hasLevelDat(worldDir: string): Promise<boolean> {
+  return fileStat(path.join(worldDir, "level.dat")).then(
+    (info) => info.isFile(),
+    () => false,
+  );
 }
 
 function isNotFound(error: unknown): boolean {

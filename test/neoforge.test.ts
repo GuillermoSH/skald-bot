@@ -113,6 +113,19 @@ describe("rutas de estadísticas y logros", () => {
     expect((await findPlayerDirs(path.join(emptyModern, "w")))?.statsDir).toBe(path.join(emptyModern, "w/stats"));
   });
 
+  it("mundo recién creado (level.dat, sin stats/ aún): sin jugadores, sin error", async () => {
+    const dir = await tmp();
+    await put(path.join(dir, "server.properties"), "level-name=nuevo\n");
+    await put(path.join(dir, "nuevo/level.dat"), "x");
+    await mkdir(path.join(dir, "nuevo/playerdata"), { recursive: true });
+    const world = new WorldStats(dir);
+    expect(await world.players()).toEqual([]);
+    // En cuanto el servidor guarda al primer jugador, aparecen sus datos.
+    await put(path.join(dir, "nuevo/stats", `${UUID}.json`), statsJson);
+    const later = new WorldStats(dir);
+    expect((await later.players()).map((p) => p.uuid)).toEqual([UUID]);
+  });
+
   it("sin ninguna carpeta, error claro", async () => {
     const dir = await tmp();
     await put(path.join(dir, "server.properties"), "level-name=nada\n");
